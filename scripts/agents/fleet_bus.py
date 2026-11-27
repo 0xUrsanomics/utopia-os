@@ -35,9 +35,7 @@ CLI (for an inbox-watcher + agents to call from shell; all emit JSON):
   fleet_bus.py init
   fleet_bus.py publish --from hub --to runner --type task --payload '{"do":"..."}' [--priority 5] [--parent <id>] [--depends-on <id1,id2>]
                        [--instruction JSON] [--data JSON] [--origin O] [--cites id1,id2] [--resume-template ID]
-  fleet_bus.py poll --agent runner [--include-blocked] [--no-taint]
-                                                   # READY pending msgs for runner (deps satisfied); --include-blocked shows all;
-                                                   # --no-taint = a read whose output never reaches the agent's context
+  fleet_bus.py poll --agent runner [--include-blocked]   # READY pending msgs for runner (deps satisfied); --include-blocked shows all
   fleet_bus.py claim --id <id> [--by runner]       # atomic; prints the claimed row or {} if lost the race
   fleet_bus.py complete --id <id> --result '{...}' [--by runner] [--usage JSON] [--origin O]
                                                    # marks done + auto-publishes a 'result' msg back to from_agent
@@ -47,7 +45,6 @@ CLI (for an inbox-watcher + agents to call from shell; all emit JSON):
   fleet_bus.py blocked [--agent X]                  # pending tasks with unmet deps + what blocks them
   fleet_bus.py critical-path                        # longest dependency chain among not-done tasks
   fleet_bus.py stale | cost [--since ISO] | warns [--days 7] | taint --agent X | taint-clear --agent X [--id ID]
-  fleet_bus.py taint-add --agent X --ids id1,id2   # taint X from rows it was just shown (trust read from the DB)
 
 Env: AGENT_ROOT, AGENT_DATA_DIR, FLEET_BUS_DB (point a test harness at a scratch DB),
 FLEET_BUS_TAINT_DIR, FLEET_BUS_TEMPLATES (template registry JSON), FLEET_HUB_AGENT (default 'hub').
@@ -233,15 +230,6 @@ def taint_clear(agent, ids=None) -> None:
     d = _taint_load(agent)
     live = {} if ids is None else {k: v for k, v in _taint_live(d).items() if k not in set(ids)}
     _taint_save(agent, {"agent": agent, "entries": live})
-
-
-def taint_ids(agent, ids) -> int:
-    """Taint `agent` from these bus ids (the turn hook: exactly the rows it printed). Trust comes from
-    the DB rows, never from the caller; unknown ids are skipped. Returns how many rows were found."""
-    with _conn() as c:
-        rows = [r for r in (_row(c, i) for i in ids if i) if r]
-    taint_add(agent, rows)
-    return len(rows)
 
 
 def _warn(c, rule, mid, frm, to, mtype, via, detail="") -> None:
@@ -820,7 +808,6 @@ def main() -> int:
     pp.add_argument("--resume-template", dest="resume_template", default=None, help="v2: template id the dispatcher resumes with (replaces free-text resume_hint)")
     po = sub.add_parser("poll"); po.add_argument("--agent", required=True)
     po.add_argument("--include-blocked", dest="include_blocked", action="store_true", help="also return tasks with unmet dependencies")
-    po.add_argument("--no-taint", dest="no_taint", action="store_true", help="read whose output never reaches the agent's context (a hook that prints only some rows, a counter): do not taint")
     cl = sub.add_parser("claim"); cl.add_argument("--id", required=True); cl.add_argument("--by", default=None, help="agent claiming this task (identity pin)")
     co = sub.add_parser("complete"); co.add_argument("--id", required=True); co.add_argument("--result", default=None); co.add_argument("--usage", default=None); co.add_argument("--by", default=None, help="completing agent; if set, must equal the task's to_agent or it is refused")
     co.add_argument("--origin", default=None, help="v2: completer's data origin; the result's trust is min(task trust, this)")
@@ -828,8 +815,6 @@ def main() -> int:
     fa.add_argument("--origin", default=None)
     tc = sub.add_parser("taint-clear", help="v2: drop an agent's bus taint (e.g. on a new operator turn)")
     tc.add_argument("--agent", required=True); tc.add_argument("--id", default=None)
-    ta = sub.add_parser("taint-add", help="v2: taint an agent from bus ids whose text it was just shown (trust read from the DB)")
-    ta.add_argument("--agent", required=True); ta.add_argument("--ids", required=True, help="comma-separated bus ids")
     tl = sub.add_parser("taint", help="v2: show an agent's current taint level and ids (no payload text)")
     tl.add_argument("--agent", required=True)
     wn = sub.add_parser("warns", help="v2: summarize fleet_bus_warn rows (would-refuse data)")
@@ -848,17 +833,13 @@ def main() -> int:
                                                       resume_template=a.resume_template, via="cli")))
     elif a.cmd == "poll":
         rows = poll(a.agent, a.include_blocked)
-        if not a.no_taint:  # CLI poll = the agent is reading these payloads now
-            taint_add(a.agent, rows)
+        taint_add(a.agent, rows)  # CLI poll = the agent is reading these payloads now
         print(json.dumps(rows))
     elif a.cmd == "claim": print(json.dumps(claim(a.id, a.by) or {}))
     elif a.cmd == "complete": print(json.dumps(complete(a.id, a.result, a.usage, a.by, a.origin)))
     elif a.cmd == "fail": print(json.dumps(fail(a.id, a.err, a.origin)))
     elif a.cmd == "taint-clear":
         taint_clear(a.agent, [a.id] if a.id else None); print(json.dumps({"ok": True, "agent": a.agent}))
-    elif a.cmd == "taint-add":
-        n = taint_ids(a.agent, [x.strip() for x in a.ids.split(",") if x.strip()])
-        print(json.dumps({"ok": True, "agent": a.agent, "tainted": n}))
     elif a.cmd == "taint":
         live = _taint_live(_taint_load(a.agent))
         print(json.dumps({"agent": a.agent, "level": taint_level(a.agent), "ids": sorted(live)}))
