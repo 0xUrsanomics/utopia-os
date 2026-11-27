@@ -10,7 +10,9 @@ the bus". This is the real-time path: on every operator turn it reads the hub's 
 prints anything not seen before, so the operator never has to poll by hand.
 
 Design:
-- READ-ONLY poll of fleet_bus (`poll --agent hub` is non-mutating; never claims/completes).
+- READ-ONLY poll of fleet_bus (`poll --agent hub --no-taint` is non-mutating; never claims/completes).
+- Taint scope: the poll returns EVERY pending row but only the new ones print, so the poll itself
+  does not taint; the hook taints the hub with exactly the ids it prints (`taint-add --ids`).
 - Seen-cursor (memory/state/bus_seen.json) so each message surfaces EXACTLY ONCE, not
   re-injected every turn until it is completed.
 - FAIL-SAFE: every path swallows errors and exits 0. A bus hiccup must never block a turn.
@@ -59,12 +61,23 @@ def _save_seen(seen: set) -> None:
 
 def _poll_hub() -> list:
     try:
-        out = subprocess.run(["python3", FLEET_BUS, "poll", "--agent", HUB],
+        # --no-taint: only the NEW rows print into the hub's context below, so taint comes from
+        # _taint_shown, not from this read (a tainting poll re-tainted every pending row each turn).
+        out = subprocess.run(["python3", FLEET_BUS, "poll", "--agent", HUB, "--no-taint"],
                              capture_output=True, text=True, timeout=8)
         data = json.loads(out.stdout or "[]")
         return data if isinstance(data, list) else []
     except Exception:
         return []
+
+
+def _taint_shown(ids: list) -> None:
+    """Taint the hub from exactly the rows this hook prints (fail-safe: a bus hiccup never blocks a turn)."""
+    try:
+        subprocess.run(["python3", FLEET_BUS, "taint-add", "--agent", HUB, "--ids", ",".join(ids)],
+                       capture_output=True, text=True, timeout=3)
+    except Exception:
+        pass
 
 
 def main() -> None:
@@ -81,6 +94,7 @@ def main() -> None:
         return
     if not new:
         return
+    _taint_shown([m["id"] for m in new])  # before the print: shown text is always taint-recorded
     lines = [f"🔔 Fleet bus: {len(new)} new message(s) addressed to you (the {HUB} agent). "
              f"Act on them, then `python3 scripts/agents/fleet_bus.py complete --id <id>`:"]
     for m in new:

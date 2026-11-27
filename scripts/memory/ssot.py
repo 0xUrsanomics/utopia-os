@@ -84,6 +84,8 @@ _LEGACY_MIRROR = {
     "mode.driving": ("memory/state/driving_mode.txt", "text"),
     "budget.config": ("memory/state/budget-config.json", "json"),
     "usage.maps": ("memory/state/maps-usage.json", "json"),
+    # read by scripts/agents/bus_turn_poll.py; without this mirror its seen-cursor never persists
+    "bus.seen": ("memory/state/bus_seen.json", "json"),
 }
 
 
