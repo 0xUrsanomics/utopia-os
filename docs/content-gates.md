@@ -41,7 +41,7 @@ Pass `--cv` for CVs and cover letters.
 
 - **Not counted:** parentheticals, quoted spans, blockquote lines, tables, code, frontmatter, and anything below a `<!-- not for posting -->` marker. A sentence with a digit never breaks a staccato run (stat readouts).
 - **Owner-verbatim escape:** `>` lines are the owner's own words. A `>` line in the text is skipped. A sentence found in a `>` line of `--verbatim FILE` is exempt and printed as `verbatim-exempt`. With `--file`, `verbatim-approved.md`, `interview-quotes.md` and `interview.md` beside the file load on their own. When the owner approves a line in chat, add it to the run's `verbatim-approved.md` as a `>` line ending with the message id. Keep it out of `interview-quotes.md` if a voice gate scores against that file. Limit: the message id is self-attested.
-- **Internal digests** sent only to the operator can pass `--structural-warn`: hits print and never block. It does not downgrade rejected phrases.
+- **Internal digests** sent only to the operator can pass `--structural-warn`: structural, copy-edit and tweet-closer hits print and never block. It does not downgrade rejected phrases or the two blocking sheen rules.
 - **Callers list hits through `hard_reasons()`**, so a new check shows up in their messages and override logs without another edit.
 - **Density did not separate good from bad.** On the calibration set, antithesis density in published pieces did not separate good writing from bad, so density is reported and only prominent, slogan-length hits block.
 - **Still not caught:** reversals with no negation word, "in my view", rhetorical-question pivots, antithesis split across a paragraph break, and staccato made of 7+ word sentences.
@@ -61,9 +61,51 @@ Added after a second-model copy-edit review caught issues in a draft the gate ha
 
 Spelling and hedge drift only warn because a wider run over CVs, cover letters, tweets and briefings found legitimate pairs (presale vs pre-sales are different words) and the same figure describing two quantities. `--structural-warn` downgrades the copy-edit blocks too. Still not caught: mixed metaphors, non sequiturs, a back-reference to the wrong source, dangling citations, single-sentence kickers.
 
+### Sheen checks
+
+Some drafts pass every word list and still read machine-made. The sheen checks look for that texture. Each hit is line-numbered and listed in `--json` under `"sheen"`.
+
+Two rules are phrase-level. They run on any text, tweets included, and they BLOCK:
+
+| Rule | Blocks on |
+|---|---|
+| **connector_glue** (idioms) | "and it does so", "as when it", "in doing so, it", "thereby" plus an -ing verb |
+| **self_narration** | scaffolding lines such as "Here are four", "I watch three signals", "My answer starts with", "The record supports", "this piece argues", "let me explain" |
+
+The other eight rules only WARN, and only on essays: 600 or more body-prose words, not tweet register. Under that, `sheen.active` is false and `sheen.skipped` says why.
+
+| Rule | Warns when |
+|---|---|
+| **punct_vacuum** | fewer than 3 of `; : ? !` per 1,000 words, at most 2 contractions, and 6+ expandable pairs ("do not", "it is") per 1,000 words |
+| **section_modules** | 60% or more of the `##` sections end on a one-sentence closer of 18 words or fewer (or 70% also open on a flat first sentence with no number, quote or date), with at least 3 sections |
+| **antithesis_ext** | mirror pairs ("Code can be rolled back. A contract cannot be rolled back."), "For a X ... For a Y" splits and parallel "In churn, / In inertia," openers, at 1 or more per 1,000 words and at least 3. Sentences the "X, not Y" check already caught are not counted twice |
+| **rule_of_three** | lowercase triads at 4.5 or more per 1,000 words that make up 70% or more of all lists (at least 6 lists) |
+| **caveat_stack** | scope caveats ("it does not test whether", "that count covers X only") at 1.5 or more per 1,000 words and at least 3 |
+| **length_uniformity** | any window of 8 sentences whose length CV (standard deviation over mean) is under 0.20 |
+| **verb_repetition** | one utility verb (set, move, hold, sit and similar) 4 or more times in 150 words, or 10+ uses at 3 or more per 1,000 words. Verbs in the H1 title are exempt |
+| **connector_glue** (soft) | 2 or more ", so ..., and ..." splices in sentences of 30+ words, at 1.5 or more per 1,000 words |
+| **absence_disclaimer** | 2 or more "I could not find a ..." or "there is no published figure" lines |
+
+Out of scope for all of them: `>` lines, headings, tables, code, frontmatter, URLs, quoted spans, image and caption lines, and sections titled only Sources, Notes, Methodology, Data, References, Disclosures or Appendix. The thresholds come from a small calibration set. Treat them as starting points and tune the constants at the top of `sheen()` on your own published writing. Template sections (a steelman arc, a callback to an opening motif) need a semantic read, so they stay with a model reviewer.
+
+### Tweet closer
+
+`tweet_aphorism_closer` BLOCKS a two-beat aphorism at the end of a tweet. It runs in tweet register only (`--tweet`, or `1/ 2/` numbering). It reads the last two sentences of every tweet in a thread (`TWEET_CLOSER_SCOPE = "every"`; set `"last"` to read only the final tweet). Tweets split at `1/`, `[1/4]`, a bare `T1` line or a `## T1` heading.
+
+Both sentences must be 8 words or fewer, with no digit, parenthetical, quote or question, and the pair must have one of four shapes:
+
+| Shape | Example |
+|---|---|
+| **ellipsis** | "speed won't be the problem. hiring will." |
+| **negflip** | "margins shrink in a slow year too. just not to zero." |
+| **echo** | "Chefs pick the knife. Everyone else picks a brand." |
+| **mirror** | "ads brought the crowd. subscriptions pay the bills." |
+
+Shrugs are skipped ("maybe it will.", "not there yet.", "no idea."). A tweet that ends on a `>` line is exempt, and so is a pair found in a `>` line of a verbatim file beside the draft. It is a cue list, not a reading: one-sentence kickers and closers over 8 words pass.
+
 ### Rejected phrases are hard blocks
 
-Phrases the owner has rejected in their own voice (for example "needless to say" or "it goes without saying") go in `knowledge/rejected-phrases.json` (start from `knowledge/rejected-phrases.example.json`, or point `$AGENT_REJECTED_PHRASES` at your file). Every occurrence blocks, with no quota, which overrides the opinion-marker quota for the listed phrases. Only `>` lines in the text and sentences found in `>` lines of `verbatim-approved.md` are exempt; `interview.md` is not. No file means the check is off and the gate prints a note saying so. A file that exists but cannot be read, or lists no phrase, blocks every scan: a check that ran nothing is not a pass.
+Phrases the owner has rejected in their own voice (for example "needless to say" or "it goes without saying") go in `knowledge/rejected-phrases.json` (start from `knowledge/rejected-phrases.example.json`, or point `$AGENT_REJECTED_PHRASES` at your file). Every occurrence blocks, with no quota, which overrides the opinion-marker quota for the listed phrases. Only `>` lines in the text and sentences found in `>` lines of `verbatim-approved.md` are exempt; `interview.md` is not. A row can carry `"regex"` instead of `"phrase"` for a shape a fixed phrase cannot catch ("By X I mean", "In a word, X"); the example file has three. A regex row is case-insensitive and is not word-bounded for you, so add `\b` yourself. A regex that does not compile makes the list unreadable. No file means the check is off and the gate prints a note saying so. A file that exists but cannot be read, or lists no phrase, blocks every scan: a check that ran nothing is not a pass.
 
 ### Retracted claims are hard blocks
 
