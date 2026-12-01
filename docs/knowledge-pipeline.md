@@ -80,6 +80,14 @@ external data is a different thing: it isn't a draft with a point of view, it's 
 handling (dedup, source tagging, freshness) rather than an editorial review it has no author to answer for.
 The rule is: **the review gate governs authored output; automated feeds are governed at ingestion instead.**
 
+### The research wire: intake with no model in the loop
+
+High-volume feeds (preprint servers, science news) are mostly outside any one operator's domains.
+`scripts/pipeline/research_wire.py` filters them by keyword, per feed and per topic, and writes title
+plus abstract to `knowledge/research-wire/`, one file per day. No model reads them on the way in. The
+recall index makes them searchable. An item there is a lead, never a source: it enters the graph or an
+ontology only through a digest someone wrote after opening the original.
+
 ## Design principles
 
 - **Capture raw, trust reviewed.** Auto-save everything substantive; let nothing into the graph until it

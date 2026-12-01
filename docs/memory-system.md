@@ -91,6 +91,20 @@ Tier 3 exists because Tiers 1 and 2 both require *knowing the path*. Semantic se
 the case where the conversation raises a subject and nobody remembers where, or whether, it was written
 down.
 
+### Keeping recall fast: one search at a time, and an optional warm server
+
+A CLI search loads the embedding model and the reranker before it can answer, and that load takes far
+longer than the search. Two things follow.
+
+- **Searches take turns.** `vector_brain.py search` holds a file lock for the length of one search.
+  Without it, several agents searching at once each load the models and can exhaust RAM and GPU memory.
+- **A warm server is optional.** `scripts/memory/vector_brain_server.py` loads the models once and
+  answers searches over an owner-only Unix socket by running the same code path as the CLI, so the
+  output is identical by construction. When the socket is there, `vector_brain.py search` uses it; when
+  it is missing, refuses or stalls, the search falls back to the local path. The index is reopened per
+  request, so a reindex needs no restart. `scripts/scheduler/vb_server_watchdog.sh` keeps it up from cron.
+  The cost is that the models stay in memory for as long as the server runs.
+
 ## What's loaded when: the prompt-cache economics
 
 Every reply re-sends the context to the model. Runtimes cache a **stable prefix** so an unchanged prompt

@@ -1,0 +1,84 @@
+{
+ "meta": {
+  "name": "example_homelab_ontology",
+  "version": "1.0",
+  "as_of": "2026-01-15",
+  "scope": "A fabricated home-lab domain: services, their dependencies, and incidents. Example only.",
+  "start_here": [
+   "knowledge/example-homelab/00-index.md"
+  ],
+  "imports": [],
+  "freshness_rule": "A mapped instance is true on its checked date only. Re-run check_ontology.py after editing a target file."
+ },
+ "classes": [
+  {
+   "id": "Service",
+   "definition": "A long-running program that something else depends on."
+  },
+  {
+   "id": "ScheduledService",
+   "parent": "Service",
+   "definition": "A service that runs at set times instead of all the time."
+  },
+  {
+   "id": "Incident",
+   "definition": "A time a service did not do its job, recorded with its cause and the change made."
+  },
+  {
+   "id": "RestartRule",
+   "definition": "What to do when a service has stopped or failed."
+  }
+ ],
+ "relations": [
+  {
+   "id": "depends_on",
+   "domain": "Service",
+   "range": "Service",
+   "definition": "The first service cannot do its job unless the second has done its own."
+  },
+  {
+   "id": "affected",
+   "domain": "Incident",
+   "range": "Service",
+   "definition": "The service that failed in the incident."
+  },
+  {
+   "id": "restarted_by",
+   "domain": "Service",
+   "range": "RestartRule",
+   "definition": "The rule that applies to this service."
+  }
+ ],
+ "instances": [
+  {
+   "id": "backup_job",
+   "class": "ScheduledService",
+   "defined_in": "knowledge/example-homelab/01-services.md",
+   "anchors": [
+    "The backup job copies the notes folder to the second disk every night at 02:00."
+   ]
+  },
+  {
+   "id": "recall_index",
+   "class": "Service",
+   "defined_in": "knowledge/example-homelab/01-services.md",
+   "anchors": [
+    "It depends on the backup job, because it"
+   ],
+   "depends_on": [
+    "backup_job"
+   ]
+  },
+  {
+   "id": "backup_skipped_2026_01",
+   "class": "Incident",
+   "defined_in": "knowledge/example-homelab/02-incidents.md",
+   "anchors": [
+    "the backup job now fails loudly when the second disk is missing"
+   ],
+   "affected": [
+    "backup_job"
+   ]
+  }
+ ]
+}

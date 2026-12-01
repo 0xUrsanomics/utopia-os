@@ -825,8 +825,15 @@ def expand_nucleus_window(results: list[dict], window_size: int) -> list[dict]:
     return results
 
 
+_embed_model_cache = None
+
+
 def load_embedding_model():
-    """Load sentence-transformers model. Uses CUDA, then Apple Metal (MPS), else CPU."""
+    """Load sentence-transformers model. Uses CUDA, then Apple Metal (MPS), else CPU.
+    Cached per process, so a long-lived caller (vector_brain_server.py) loads it once."""
+    global _embed_model_cache
+    if _embed_model_cache is not None:
+        return _embed_model_cache
     from sentence_transformers import SentenceTransformer
     try:
         import torch
@@ -836,6 +843,7 @@ def load_embedding_model():
     print(f"Loading embedding model: {EMBEDDING_MODEL} on {device}...")
     model = SentenceTransformer(EMBEDDING_MODEL, device=device)
     print(f"Model loaded on {device}.")
+    _embed_model_cache = model
     return model
 
 
@@ -2360,6 +2368,92 @@ def mcp_selftest() -> int:
     return 1 if failed else 0
 
 
+
+# --- single-flight search + warm server client ------------------------------------------------------
+# Every CLI search loads the embedding model and the reranker (a few GB) in its own process. Several
+# agents searching at once start several such processes and can exhaust RAM and GPU memory. The lock
+# makes CLI searches take turns. vector_brain_server.py keeps the models loaded and answers in-process;
+# when its socket is there, a CLI search goes to it and falls back to a local search on any failure.
+RUN_DIR = DATA_DIR / "run"
+SEARCH_LOCK = RUN_DIR / "vector_brain_search.lock"
+SERVER_SOCK = RUN_DIR / "vector_brain.sock"
+SEARCH_LOCK_WAIT_S = 900
+
+
+class _search_lock:
+    """Exclusive flock around one CLI search. Waits up to SEARCH_LOCK_WAIT_S, then runs anyway with a
+    warning (a stuck holder must not block recall forever). VB_NO_LOCK=1 skips it (the server sets
+    this, since it already answers one request at a time). No-op where fcntl is missing (Windows)."""
+    def __enter__(self):
+        self.fh = None
+        if os.environ.get("VB_NO_LOCK") == "1":
+            return self
+        try:
+            import fcntl
+        except ImportError:
+            return self
+        RUN_DIR.mkdir(parents=True, exist_ok=True)
+        self.fh = open(SEARCH_LOCK, "a+")
+        deadline = time.time() + SEARCH_LOCK_WAIT_S
+        waited = False
+        while True:
+            try:
+                fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if not waited:
+                    print("[vector_brain] another search is running; waiting for it to finish...", file=sys.stderr)
+                    waited = True
+                if time.time() > deadline:
+                    print("[vector_brain] lock wait exceeded %ds; running without the lock" % SEARCH_LOCK_WAIT_S,
+                          file=sys.stderr)
+                    self.fh.close()
+                    self.fh = None
+                    break
+                time.sleep(0.5)
+        return self
+
+    def __exit__(self, *exc):
+        if self.fh:
+            self.fh.close()   # closing the descriptor releases the flock
+        return False
+
+
+def _try_server(argv: list) -> bool:
+    """Send a search to the warm server when its socket answers (VB_SERVER=0 forces a local search).
+    Returns True when the server produced the output; False means run locally."""
+    if os.environ.get("VB_SERVER") == "0" or not SERVER_SOCK.exists():
+        return False
+    # the server runs with its own environment; a search that sets this must run locally
+    if os.environ.get("AGENT_SOURCE_BOOST"):
+        return False
+    import socket
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(3)
+        s.connect(str(SERVER_SOCK))
+        s.sendall(json.dumps({"argv": argv}).encode() + b"\n")
+        s.shutdown(socket.SHUT_WR)
+        s.settimeout(120)   # a warm search takes about a second; past 2 minutes the server is stuck
+        chunks = []
+        while True:
+            b = s.recv(65536)
+            if not b:
+                break
+            chunks.append(b)
+        s.close()
+        resp = json.loads(b"".join(chunks).decode())
+    except Exception as e:
+        print(f"[vector_brain] server unavailable ({type(e).__name__}); searching locally", file=sys.stderr)
+        return False
+    if not resp.get("ok"):
+        print(f"[vector_brain] server error: {str(resp.get('error', '?'))[:200]}; searching locally", file=sys.stderr)
+        return False
+    sys.stdout.write(resp.get("stdout", ""))
+    sys.stdout.flush()
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description="Vector Brain. Semantic Search")
     sub = parser.add_subparsers(dest="command")
@@ -2435,13 +2529,16 @@ def main():
     elif args.command == "index-append":
         append_documents(args.paths)
     elif args.command == "search":
-        search(args.query, args.top, args.mode,
-               rerank_enable=getattr(args, "rerank", True),
-               expand_window=getattr(args, "expand_window", 0),
-               temporal_enable=getattr(args, "temporal", False),
-               expand_enable=getattr(args, "expand", True),
-               confidence_boost_enable=getattr(args, "confidence_boost", True),
-               graph_expand_enable=getattr(args, "graph_expand", False))
+        if _try_server(sys.argv[1:]):
+            return
+        with _search_lock():
+            search(args.query, args.top, args.mode,
+                   rerank_enable=getattr(args, "rerank", True),
+                   expand_window=getattr(args, "expand_window", 0),
+                   temporal_enable=getattr(args, "temporal", False),
+                   expand_enable=getattr(args, "expand", True),
+                   confidence_boost_enable=getattr(args, "confidence_boost", True),
+                   graph_expand_enable=getattr(args, "graph_expand", False))
     elif args.command == "serve":
         mcp_serve()
     elif args.command == "selftest":

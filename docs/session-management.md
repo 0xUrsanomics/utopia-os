@@ -88,6 +88,14 @@ Lines that look like secrets are dropped before anything is written. All three f
 never blocks a compaction. `scripts/session/context_meter_hook.sh` (UserPromptSubmit) warns the model
 at 60, 75 and 85 percent of its window, so the handoff gets written before the compaction, not after.
 
+### Keep the block bounded
+
+A handoff block that every writer adds to and nothing prunes grows until the parachute is the heaviest
+file in the session. `scripts/memory/handoff_add.py` puts one dated line first in the block, and
+`scripts/memory/handoff_cap.py` (hourly from cron) keeps the newest 15 lines and moves the rest to
+`memory/state/handoff-history.md`. Nothing is deleted, and a recorded approval in the history
+authorizes nothing: it only points at the message that did.
+
 ## Size self-regulation
 
 Because every reply re-sends the context, the agent checks its own session size each turn and acts at

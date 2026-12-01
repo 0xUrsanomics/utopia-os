@@ -1,0 +1,58 @@
+{
+  "max_abstract_chars": 1500,
+  "max_kept_per_feed_per_run": 40,
+  "topics": {
+    "agents": [
+      "llm agent",
+      "llm agents",
+      "ai agent",
+      "ai agents",
+      "agentic",
+      "multi-agent",
+      "tool use",
+      "agent memory",
+      "prompt injection",
+      "jailbreak*"
+    ],
+    "ai_safety": [
+      "ai safety",
+      "ai alignment",
+      "mechanistic interpretability",
+      "red teaming",
+      "red-teaming",
+      "ai governance"
+    ],
+    "your_domain": [
+      "replace these",
+      "with whole words",
+      "and prefix* terms"
+    ]
+  },
+  "feeds": [
+    {
+      "name": "arXiv cs.AI",
+      "slug": "arxiv-ai",
+      "url": "https://rss.arxiv.org/rss/cs.AI",
+      "topics": [
+        "agents",
+        "ai_safety"
+      ]
+    },
+    {
+      "name": "arXiv cs.CR",
+      "slug": "arxiv-cr",
+      "url": "https://rss.arxiv.org/rss/cs.CR",
+      "topics": [
+        "agents"
+      ]
+    },
+    {
+      "name": "bioRxiv (all subjects)",
+      "slug": "biorxiv",
+      "url": "https://connect.biorxiv.org/biorxiv_xml.php?subject=all",
+      "topics": [
+        "your_domain"
+      ]
+    }
+  ]
+}

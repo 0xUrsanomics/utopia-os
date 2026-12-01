@@ -35,6 +35,7 @@ If you are an agent asked to set this up, read [SETUP.md](SETUP.md) and follow i
 - [docs/logseq-graph.md](docs/logseq-graph.md): the knowledge graph taxonomy, page conventions and its bundled MCP server.
 - [docs/obsidian.md](docs/obsidian.md): running the graph server on an Obsidian vault, and the format mapping.
 - [docs/knowledge-pipeline.md](docs/knowledge-pipeline.md): the WORK to REVIEW to BRAIN to BRIEF pipeline.
+- [docs/ontology-layer.md](docs/ontology-layer.md): per-domain ontology files, the checker that ties definitions to exact text, and the nightly sync check.
 - [docs/session-management.md](docs/session-management.md): session survival, handoff, and compaction.
 - [docs/cockpit.md](docs/cockpit.md): the zero-dependency read-only dashboard.
 - [CREDITS.md](CREDITS.md): upstream projects and lifted patterns.
