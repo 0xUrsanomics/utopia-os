@@ -7,8 +7,9 @@
     parse_feed(raw) -> [item]    RSS 2.0, RSS 1.0 (RDF) and Atom; item = {title, link, summary, published}
     clean(text) -> str           tags stripped, entities unescaped, whitespace collapsed
 
-Feed text is untrusted input. A feed that declares its own XML entities is refused (entity-expansion
-attacks), the stdlib parser does not fetch external entities, and nothing parsed here is executed.
+Feed text is untrusted input. A feed that declares its own XML entities is refused inside the parser
+(entity-expansion attacks), the stdlib parser does not fetch external entities, and nothing parsed here
+is executed.
 Callers treat titles and summaries as data to store or judge, never as instructions.
 
 Env: FEEDS_UA (User-Agent, default "utopia-feeds/1.0").
@@ -20,6 +21,7 @@ import os
 import re
 import urllib.request
 import xml.etree.ElementTree as ET
+from xml.parsers import expat
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 
@@ -51,10 +53,30 @@ def parse_date(s: str):
         return None
 
 
+class EntityRefused(ValueError):
+    pass
+
+
+def _refuse_entity(*_args):
+    raise EntityRefused("feed declares XML entities: refused")
+
+
+def _parse_xml(raw: bytes):
+    """Parse with the stdlib parser, refusing any entity declaration. The check sits in the parser
+    (expat's EntityDeclHandler), so it sees the document after decoding, whatever its encoding and
+    wherever the declaration is. A byte search of the raw input would miss a UTF-16 feed."""
+    builder = ET.TreeBuilder()
+    p = expat.ParserCreate(namespace_separator="}")   # names arrive as "uri}local", which _local() strips
+    p.StartElementHandler = builder.start
+    p.EndElementHandler = builder.end
+    p.CharacterDataHandler = builder.data
+    p.EntityDeclHandler = _refuse_entity
+    p.Parse(raw, True)
+    return builder.close()
+
+
 def parse_feed(raw: bytes) -> list:
-    if b"<!ENTITY" in raw[:65536] or b"<!entity" in raw[:65536]:
-        raise ValueError("feed declares XML entities: refused")
-    root = ET.fromstring(raw)
+    root = _parse_xml(raw)
     items = []
     for el in root.iter():
         if _local(el.tag) not in ("item", "entry"):
