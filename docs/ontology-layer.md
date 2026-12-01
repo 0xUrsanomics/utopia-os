@@ -91,6 +91,13 @@ when it fails; a clean run stays silent.
   edges from free text needs a model and a budget, so it is not part of this layer and is not shipped
   here.
 
+## Starting a knowledge base
+
+If the domain does not exist yet, start from `knowledge/templates/kb-skeleton/`: an index, a topic file
+with a fixed section order (verdicts first, dated changes, sources), a review log, worked examples and an
+ontology template. `knowledge/templates/crypto-finance-kb/` is the same frame laid out for one subject,
+with headings and no content. The skeleton's README lists the rules it encodes.
+
 ## Adding a domain
 
 1. Write the domain's files as usual. Add a `00-index.md` that says what each file holds.

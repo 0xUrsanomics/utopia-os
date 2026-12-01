@@ -1,0 +1,22 @@
+{
+  "feeds": [
+    {
+      "name": "arXiv cs.AI",
+      "url": "https://rss.arxiv.org/rss/cs.AI",
+      "category": "research",
+      "max_age_hours": 48
+    },
+    {
+      "name": "Example blog (replace)",
+      "url": "https://example.org/feed.xml",
+      "category": "industry"
+    },
+    {
+      "name": "Example wire (read from the buffer)",
+      "url": "https://example.org/wire.rss",
+      "category": "wire",
+      "max_age_hours": 14,
+      "buffer": "~/.cache/utopia/wire-buffer/example-wire.jsonl"
+    }
+  ]
+}

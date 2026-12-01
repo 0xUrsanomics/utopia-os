@@ -21,6 +21,10 @@ name another ontology owns. Record each shared class here with the one file that
 These folders hold imported reference documents, not a domain of our own with its own terms:
 knowledge/browser-skills, knowledge/mcp-builder-reference, knowledge/seo-aeo-audit, knowledge/waza-skills.
 
+knowledge/templates holds empty frames (the knowledge base skeleton and the crypto-finance skeleton).
+They have headings and no content, so there is nothing to type yet. A copy you fill in becomes a domain
+and needs its own row in section 1.
+
 ## 4. Raw intake that is indexed but not typed
 
 knowledge/research-wire holds keyword-filtered feed text written by `scripts/pipeline/research_wire.py`.

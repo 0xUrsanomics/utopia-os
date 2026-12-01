@@ -1,0 +1,9 @@
+{
+  "feeds": [
+    {
+      "name": "Example wire",
+      "url": "https://example.org/wire.rss",
+      "buffer": "~/.cache/utopia/wire-buffer/example-wire.jsonl"
+    }
+  ]
+}

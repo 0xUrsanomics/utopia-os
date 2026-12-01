@@ -127,25 +127,9 @@ except Exception:
     # ("api-request-shape" / "api-request-blob" rows). They are never reloaded into context
     # and can be most of the bytes since compact, so they are excluded from both counts.
     # ACTIVE_CONTEXT_BYTES = whole-file equivalent without those rows.
-    read ACTIVE_BYTES_SINCE_COMPACT ACTIVE_CONTEXT_BYTES < <(python3 -c "
-import sys
-path = '$ACTIVE_TRANSCRIPT'
-try:
-    since = total = 0
-    with open(path, 'rb') as f:
-        for line in f:
-            # api-request rows first: a logged request body can quote compact_boundary
-            # and must not reset the count.
-            if line.startswith(b'{\"type\":\"api-request'):
-                continue
-            if b'compact_boundary' in line:
-                since = 0
-            since += len(line)
-            total += len(line)
-    print(since, total)
-except Exception:
-    sys.exit(1)
-" 2>/dev/null)
+    # Incremental: active_session_bytes.py reads only the bytes appended since the last call and keeps
+    # the running counts in memory/state. Same numbers as a full scan; its selftest proves it.
+    read ACTIVE_BYTES_SINCE_COMPACT ACTIVE_CONTEXT_BYTES < <(python3 "$(dirname "${BASH_SOURCE[0]}")/active_session_bytes.py" "$ACTIVE_TRANSCRIPT" 2>/dev/null)
     if [ -z "$ACTIVE_BYTES_SINCE_COMPACT" ]; then
         ACTIVE_BYTES_SINCE_COMPACT="$ACTIVE_SIZE_BYTES"
     fi

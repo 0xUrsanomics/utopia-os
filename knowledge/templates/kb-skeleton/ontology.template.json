@@ -1,0 +1,36 @@
+{
+ "meta": {
+  "name": "<domain>_ontology",
+  "version": "0.1",
+  "as_of": "<YYYY-MM-DD>",
+  "scope": "<what this domain covers, in one sentence>",
+  "start_here": [
+   "knowledge/<domain>/00-index.md"
+  ],
+  "imports": []
+ },
+ "classes": [
+  {
+   "id": "<UpperCamelCase>",
+   "definition": "<one sentence>"
+  }
+ ],
+ "relations": [
+  {
+   "id": "<snake_case>",
+   "domain": "<Class>",
+   "range": "<Class>",
+   "definition": "<one sentence>"
+  }
+ ],
+ "instances": [
+  {
+   "id": "<id>",
+   "class": "<Class>",
+   "defined_in": "knowledge/<domain>/01-<topic>.md",
+   "anchors": [
+    "<an exact string copied from that file>"
+   ]
+  }
+ ]
+}

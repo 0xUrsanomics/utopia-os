@@ -232,38 +232,58 @@ def _read_last_classifier_event() -> dict | None:
         return None
 
 
+def _assistant_text(entry: dict) -> str:
+    """Text of one transcript entry when it is an assistant message that carries text, else ''."""
+    if entry.get("type") != "assistant":
+        return ""
+    content = entry.get("message", {}).get("content", [])
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
+        if parts:
+            return "\n".join(parts)
+    return ""
+
+
 def _extract_last_assistant_text(transcript_path: Path) -> str:
-    """Read the .jsonl session transcript and return the last assistant message text."""
+    """Return the text of the last assistant message that has text.
+
+    Reads the END of the .jsonl, not the whole file: live transcripts reach hundreds of MB and this
+    runs every turn. Starts with the last 2 MB and widens (x4) until an assistant
+    text entry is found or the whole file has been read, so the answer is the same as a full scan.
+    """
     if not transcript_path.exists():
         return ""
-    last_text = ""
     try:
-        with transcript_path.open() as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if entry.get("type") != "assistant":
-                    continue
-                msg = entry.get("message", {})
-                content = msg.get("content", [])
-                if isinstance(content, str):
-                    last_text = content
-                elif isinstance(content, list):
-                    parts = []
-                    for block in content:
-                        if isinstance(block, dict) and block.get("type") == "text":
-                            parts.append(block.get("text", ""))
-                    if parts:
-                        last_text = "\n".join(parts)
+        size = transcript_path.stat().st_size
+        chunk = 2 * 1024 * 1024
+        with transcript_path.open("rb") as f:
+            while True:
+                start = max(0, size - chunk)
+                f.seek(start)
+                data = f.read(size - start)
+                lines = data.split(b"\n")
+                if start > 0:
+                    lines = lines[1:]   # first piece is a partial line
+                for raw in reversed(lines):
+                    raw = raw.strip()
+                    if not raw:
+                        continue
+                    try:
+                        entry = json.loads(raw.decode("utf-8", errors="replace"))
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(entry, dict):
+                        text = _assistant_text(entry)
+                        if text:
+                            return text
+                if start == 0:
+                    return ""
+                chunk *= 4
     except Exception as e:
         _log_error("transcript read failed", str(e))
         return ""
-    return last_text
 
 
 def _build_critic_prompt(draft: str, classifier_event: dict) -> str:

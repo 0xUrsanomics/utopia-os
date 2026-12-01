@@ -27,7 +27,7 @@ Env:
   RESEARCH_WIRE_CONFIG default $AGENT_ROOT/scripts/pipeline/research-wire.json
   RESEARCH_WIRE_OUT    default $AGENT_ROOT/knowledge/research-wire
   RESEARCH_WIRE_STATE  default $AGENT_ROOT/memory/state/research-wire (seen links, feed health, run log)
-  RESEARCH_WIRE_UA     User-Agent sent to feeds (default "research-wire/1.0")
+  FEEDS_UA             User-Agent sent to feeds (see lib_feeds.py)
 
 State kept: seen links for 60 days (so an item is written once), and per feed the last day it had any
 items. A feed with no items for 4 days is listed under "stale" in the run summary: announcement lists
@@ -36,30 +36,22 @@ are legitimately empty on some days, so one empty day is not an error.
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import os
 import re
 import sys
-import urllib.request
-import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
-from email.utils import parsedate_to_datetime
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib_feeds import clean, fetch, parse_feed  # noqa: E402
 
 ROOT = Path(os.environ.get("AGENT_ROOT", str(Path(__file__).resolve().parents[2])))
 CONFIG = Path(os.environ.get("RESEARCH_WIRE_CONFIG", str(ROOT / "scripts" / "pipeline" / "research-wire.json")))
 OUT = Path(os.environ.get("RESEARCH_WIRE_OUT", str(ROOT / "knowledge" / "research-wire")))
 STATE = Path(os.environ.get("RESEARCH_WIRE_STATE", str(ROOT / "memory" / "state" / "research-wire")))
-UA = os.environ.get("RESEARCH_WIRE_UA", "research-wire/1.0")
 SEEN_KEEP_DAYS = 60
 STALE_DAYS = 4
-MAX_FEED_BYTES = 8 * 1024 * 1024
-
-
-def clean(s: str) -> str:
-    s = re.sub(r"<[^>]+>", " ", s or "")
-    return re.sub(r"\s+", " ", html.unescape(s)).strip()
 
 
 def compile_topics(topics: dict) -> dict:
@@ -74,66 +66,6 @@ def compile_topics(topics: dict) -> dict:
         if parts:
             out[name] = re.compile("|".join(parts), re.I)
     return out
-
-
-def _local(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1].lower()
-
-
-def _date(s: str):
-    s = (s or "").strip()
-    if not s:
-        return None
-    try:
-        return parsedate_to_datetime(s)
-    except Exception:
-        pass
-    try:
-        return datetime.fromisoformat(s.replace("Z", "+00:00"))
-    except Exception:
-        return None
-
-
-def parse_feed(raw: bytes) -> list:
-    """RSS 2.0, RSS 1.0 (RDF) and Atom -> [{title, link, summary, published}]. Feed text is untrusted:
-    a feed that declares its own XML entities is refused (entity-expansion attacks), the stdlib parser
-    does not fetch external entities, and nothing here is executed."""
-    if b"<!ENTITY" in raw[:65536] or b"<!entity" in raw[:65536]:
-        raise ValueError("feed declares XML entities: refused")   # entity-expansion bombs; feeds do not need them
-    root = ET.fromstring(raw)
-    items = []
-    for el in root.iter():
-        if _local(el.tag) not in ("item", "entry"):
-            continue
-        d = {"title": "", "link": "", "summary": "", "published": None}
-        for ch in el:
-            t = _local(ch.tag)
-            text = ch.text or ""
-            if t == "title":
-                d["title"] = text
-            elif t == "link":
-                href = ch.attrib.get("href")
-                if href and ch.attrib.get("rel", "alternate") == "alternate":
-                    d["link"] = d["link"] or href
-                elif text.strip():
-                    d["link"] = d["link"] or text.strip()
-            elif t in ("description", "summary", "abstract"):
-                d["summary"] = d["summary"] or text
-            elif t in ("encoded", "content") and not d["summary"]:
-                d["summary"] = text
-            elif t in ("pubdate", "published", "updated", "date") and d["published"] is None:
-                d["published"] = _date(text)
-        if d["link"]:
-            items.append(d)
-    return items
-
-
-def fetch(url: str) -> bytes:
-    if not url.lower().startswith(("https://", "http://")):
-        raise ValueError("only http(s) feed URLs are fetched")
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read(MAX_FEED_BYTES)
 
 
 def select(entries: list, feed: dict, rx: dict, seen: dict, today: str, max_abs: int, cap: int):

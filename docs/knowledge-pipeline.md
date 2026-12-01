@@ -80,6 +80,20 @@ external data is a different thing: it isn't a draft with a point of view, it's 
 handling (dedup, source tagging, freshness) rather than an editorial review it has no author to answer for.
 The rule is: **the review gate governs authored output; automated feeds are governed at ingestion instead.**
 
+### The RSS poller and the wire buffer
+
+`scripts/pipeline/rss_poller.py` is the first stage of a signal harvest: it fetches the feeds in a config
+and prints the items it has not seen, as JSON, for a judge or a digest step to read. It does not mark
+anything as seen. `commit-seen` does that, and runs only after the downstream step succeeded, so a
+harvest that fails halfway sees the same items again instead of losing them.
+
+Some feeds expose only their last ten or twenty items. On a busy wire that is a few hours of news, and
+a harvest that runs twice a day misses most of it. `scripts/pipeline/rss_wire_buffer.py` runs from cron
+more often than the harvest and appends unseen items to a per-feed buffer file. A feed entry that
+carries `"buffer"` is then read from that file, so buffered items are digested with everything else.
+Both scripts are stdlib only and share `lib_feeds.py`, which refuses a feed that declares its own XML
+entities. Feed text is untrusted: whatever reads the poller's output treats it as data.
+
 ### The research wire: intake with no model in the loop
 
 High-volume feeds (preprint servers, science news) are mostly outside any one operator's domains.

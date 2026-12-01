@@ -36,10 +36,11 @@ make long-running autonomous work safe and durable:
 |---|---|
 | `docs/` | The architecture, one design doc per subsystem. Start here. |
 | `memory/templates/` | Empty scaffolds for the memory system (voice constitution, user model, indexes, handoff). |
+| `knowledge/templates/` | Empty frames for a knowledge base: the generic skeleton, and a twelve-file crypto-finance outline with headings only. |
 | `scripts/security/` | The safety gates (stand-down registry, compound counter, skill linter, send guards). |
 | `scripts/memory/` | The state store (SSOT), recall (with an optional warm search server), the ontology checker and sync check, the handoff cap, and memory machinery. |
 | `scripts/cockpit/` | A zero-dependency, read-only localhost dashboard for the whole system. |
-| `scripts/pipeline/` | Content gates (slop, paraphrase, repetition, imported claims, cross-doc consistency), the breaking-news lane, and the research wire (keyword-filtered feed intake, no model). |
+| `scripts/pipeline/` | Content gates (slop, paraphrase, repetition, imported claims, cross-doc consistency), the breaking-news lane, an RSS poller with a wire buffer, and the research wire (keyword-filtered feed intake, no model). |
 | `scripts/eval/` | Verification: evidence-backed claim checks, the verify-stack harness, gate controller, skill utility scores. |
 | `scripts/mcp/` | Reference MCP servers: the Telegram bridge, and a knowledge-graph server for a Logseq graph or an Obsidian vault (read-only until you turn writes on). |
 | `scripts/scheduler/` | Cron health probes: run-count drift, stale jobs, prior self-audit records, and a shell notifier that exits 1 when Telegram rejects the message. |
@@ -178,7 +179,7 @@ fifteen minutes to a working core, with the platform matrix and the dependency a
 
 **Requirements: Python 3.9+, and nothing else.** The core has no third-party dependencies.
 Memory is Markdown, the state store is stdlib `sqlite3`, the gates are stdlib, the cockpit
-is stdlib `http.server`; all 118 modules under `scripts/` import with an empty environment.
+is stdlib `http.server`; all 122 modules under `scripts/` import with an empty environment.
 Semantic recall is the one heavy piece and it is opt-in
 ([`requirements-memory.txt`](requirements-memory.txt)), because a multi-gigabyte download
 should not stand between you and a Markdown memory system you have not decided on yet.
