@@ -52,6 +52,31 @@ MIN_SIZE_BYTES=$((512 * 1024))  # skip if session smaller than 512KB (not worth 
 CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || echo claude)}"
 CLAUDE_MODEL="${AGENT_COMPACT_MODEL:-claude-haiku-4-5-20251001}"  # a cheap model for this cron
 
+# block_is_valid RC TEXT: 0 only for a real summary (see the note at the call site).
+block_is_valid() {
+    local rc="$1" text="$2"
+    [ "$rc" -eq 0 ] || return 1
+    [ -n "$text" ] || return 1
+    if printf '%s' "$text" | grep -qiE 'Failed to authenticate|OAuth session expired|API Error|hit your [0-9a-z-]+ limit|usage limit|Invalid API key|Credit balance|rate limit'; then return 1; fi
+    printf '%s\n' "$text" | grep -qE '^[[:space:]]*[-*] ' || return 1
+    return 0
+}
+
+# --selftest: checks block_is_valid only; the model is not called.
+if [ "${1:-}" = "--selftest" ]; then
+    p=0; f=0
+    t() { if block_is_valid "$2" "$3"; then got=0; else got=1; fi; if [ "$got" = "$4" ]; then echo "PASS $1"; p=$((p+1)); else echo "FAIL $1"; f=$((f+1)); fi; }
+    t "real summary accepted" 0 $'### 2026-01-01 10:00\n- fixed the scan\n- sent the draft' 0
+    t "auth error on stdout with exit 1 rejected" 1 "Failed to authenticate: OAuth session expired and could not be refreshed" 1
+    t "auth error with exit 0 rejected" 0 "Failed to authenticate: OAuth session expired and could not be refreshed" 1
+    t "usage cap message rejected" 0 "You've hit your 5-hour limit" 1
+    t "empty output rejected" 0 "" 1
+    t "prose without a bullet rejected" 0 "Here is a summary of the session." 1
+    t "non-zero exit with good text rejected" 2 $'- a bullet' 1
+    echo "$p/$((p+f)) passed"
+    [ "$f" -eq 0 ] && [ "$p" -gt 0 ]; exit $?
+fi
+
 # Lock so cron doesn't stack runs
 exec 200>"$LOCKFILE" || exit 0
 flock -n 200 || { echo "$LOG_PREFIX already running, skip"; exit 0; }
@@ -81,7 +106,10 @@ case "$CUR_LINES" in ''|*[!0-9]*) CUR_LINES=0;; esac
 LAST_SESSION=""
 LAST_LINES=0
 if [ -f "$STATE_FILE" ]; then
-    read -r LAST_SESSION LAST_LINES < "$STATE_FILE" 2>/dev/null || { LAST_SESSION=""; LAST_LINES=0; }
+    # read returns non-zero at EOF when the file has no trailing newline, even though both
+    # fields were read. Reset only if nothing was read; the old form could reset the offset to 0
+    # on every run, so the advancement gate never held.
+    read -r LAST_SESSION LAST_LINES < "$STATE_FILE" 2>/dev/null || [ -n "$LAST_SESSION" ] || { LAST_SESSION=""; LAST_LINES=0; }
 fi
 # Only trust the stored offset if it belongs to the same session.
 if [ "$LAST_SESSION" != "$SESSION_ID" ]; then
@@ -130,11 +158,17 @@ EOF
 DATE_STAMP=$(TZ="${AGENT_TZ:-UTC}" date '+%Y-%m-%d %H:%M')
 
 # Call claude -p with a cheap model, pipe the turns in
-BLOCK=$(printf '%s\n%s\n' "$PROMPT" "$TURNS_RAW" | \
-    "$CLAUDE_BIN" -p --model "$CLAUDE_MODEL" 2>/dev/null || echo "")
-
-if [ -z "$BLOCK" ]; then
-    echo "$LOG_PREFIX haiku call returned empty, skip"
+# The exit status is checked on its own line. The old form
+#   BLOCK=$(... | claude -p ... || echo "")
+# kept whatever the CLI printed before failing, so an error line such as "Failed to authenticate"
+# was saved as a summary, pushed real blocks out and advanced the offset past turns that were
+# never summarised. A block is written only if the call exits 0, the text is not a known error
+# line, and it contains at least one bullet. Otherwise nothing is written and the offset stays,
+# so the same turns are retried on the next run.
+BLOCK=$(printf '%s\n%s\n' "$PROMPT" "$TURNS_RAW" | "$CLAUDE_BIN" -p --model "$CLAUDE_MODEL" 2>/dev/null)
+CLAUDE_RC=$?
+if ! block_is_valid "$CLAUDE_RC" "$BLOCK"; then
+    echo "$LOG_PREFIX summary call rejected (exit $CLAUDE_RC, first line: $(printf '%s' "$BLOCK" | head -1 | cut -c1-80)); nothing written, offset kept at $LAST_LINES"
     exit 1
 fi
 
