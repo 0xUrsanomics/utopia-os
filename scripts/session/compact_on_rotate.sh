@@ -57,7 +57,10 @@ block_is_valid() {
     local rc="$1" text="$2"
     [ "$rc" -eq 0 ] || return 1
     [ -n "$text" ] || return 1
-    if printf '%s' "$text" | grep -qiE 'Failed to authenticate|OAuth session expired|API Error|hit your [0-9a-z-]+ limit|usage limit|Invalid API key|Credit balance|rate limit'; then return 1; fi
+    # Error text from the CLI arrives as the first line. A real summary may mention these words
+    # further down (for example when the session was about an auth failure), so only the first
+    # non-empty line is tested.
+    if printf '%s\n' "$text" | grep -m1 -v '^[[:space:]]*$' | grep -qiE 'Failed to authenticate|OAuth session expired|API Error|hit your [0-9a-z-]+ limit|usage limit|Invalid API key|Credit balance'; then return 1; fi
     printf '%s\n' "$text" | grep -qE '^[[:space:]]*[-*] ' || return 1
     return 0
 }
@@ -73,6 +76,7 @@ if [ "${1:-}" = "--selftest" ]; then
     t "empty output rejected" 0 "" 1
     t "prose without a bullet rejected" 0 "Here is a summary of the session." 1
     t "non-zero exit with good text rejected" 2 $'- a bullet' 1
+    t "summary that mentions an auth error lower down accepted" 0 $'### 10:00 cron fix\n- cron hit OAuth session expired, rate limit noted\n- fixed' 0
     echo "$p/$((p+f)) passed"
     [ "$f" -eq 0 ] && [ "$p" -gt 0 ]; exit $?
 fi
