@@ -11,6 +11,10 @@
 #
 # crontab: */2 * * * * AGENT_ROOT=/abs/repo /abs/repo/scripts/agents/tenant_watchdog.sh
 set -uo pipefail
+# proc_start PID: process start as epoch seconds (2026-12-05). /proc/PID mtime is NOT the start time on some
+# kernels, WSL2 included (it read a 9.2 h old process as 51 min old), so the uptime gate never fired.
+# Prints 0 when the pid is gone, the same fallback the old stat call had.
+proc_start() { local e; e=$(ps -o etimes= -p "${1:-0}" 2>/dev/null | tr -d " "); if [ -n "$e" ]; then echo $(( $(date +%s) - e )); else echo 0; fi; }
 
 # AGENT_ROOT = repo root (this file is scripts/agents/tenant_watchdog.sh).
 WORKSPACE="${AGENT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
@@ -42,7 +46,7 @@ for AGENT in $TENANTS; do
   PANE_CLAUDE=$(pgrep -P "${PANE_PID:-0}" -f "claude" 2>/dev/null | head -1)
   [ -z "$PANE_CLAUDE" ] && { echo "[$(date -Iseconds)] $SESSION_NAME: no pane-CLI yet (booting?), skip" >> "$LOG_FILE"; continue; }
 
-  C_START=$(stat -c %Y "/proc/$PANE_CLAUDE" 2>/dev/null || echo 0)
+  C_START=$(proc_start "$PANE_CLAUDE")
   NOW=$(date +%s)
   UP_H=$(( (NOW - C_START) / 3600 ))
   if [ "$UP_H" -ge "$MAX_UPTIME_HOURS" ]; then
